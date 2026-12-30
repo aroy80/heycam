@@ -21,6 +21,7 @@ import heycam.core.model.UnsupportedReason
 import heycam.core.scanner.ScanRequest
 import heycam.core.scanner.ScanResult
 import heycam.core.scanner.ScanStart
+import heycam.feature.scan.FakeIdCardComposer
 import heycam.feature.scan.FakeScanImporter
 import heycam.feature.scan.FakeScanSessionStore
 import heycam.feature.scan.FakeScannerLauncher
@@ -43,10 +44,11 @@ class ScanEntryViewModelTest {
     private val importer = FakeScanImporter()
     private val sessions = FakeScanSessionStore()
     private val settings = FakeSettingsRepository()
+    private val idCardComposer = FakeIdCardComposer()
     private val activity: Activity = Robolectric.buildActivity(Activity::class.java).create().get()
 
     private fun viewModel(handle: SavedStateHandle = SavedStateHandle()) =
-        ScanEntryViewModel(launcher, importer, sessions, settings, handle)
+        ScanEntryViewModel(launcher, importer, sessions, settings, idCardComposer, handle)
 
     @Test
     fun scanStagesPagesAndOpensReview() = runTest {
@@ -65,7 +67,7 @@ class ScanEntryViewModelTest {
     @Test
     fun defaultFilterIsAppliedToNewPages() = runTest {
         val custom = FakeSettingsRepository(Settings(defaultFilter = PageFilter.AUTO))
-        val vm = ScanEntryViewModel(launcher, importer, sessions, custom, SavedStateHandle())
+        val vm = ScanEntryViewModel(launcher, importer, sessions, custom, idCardComposer, SavedStateHandle())
         vm.events.test {
             vm.scan(ImportTarget.NewDocument(), ScanRequest())
             vm.start(activity, (awaitItem() as EntryEvent.StartScanner).request)
@@ -229,6 +231,38 @@ class ScanEntryViewModelTest {
         }
         assertThat(importer.staged.single().first.map { it.scheme }).containsExactly("content", "content")
         assertThat(importer.staged.single().second).isEqualTo(PageOrigin.SHARE)
+    }
+
+    @Test
+    fun idCardScanComposesTwoSidesOntoOneA4Sheet() = runTest {
+        launcher.start = ScanStart.Immediate(ScanResult.Pages(listOf(stagedImage("front"), stagedImage("back"))))
+        val vm = viewModel()
+        vm.events.test {
+            vm.scanIdCard(ImportTarget.NewDocument())
+            val start = awaitItem() as EntryEvent.StartScanner
+            assertThat(start.request.pageLimit).isEqualTo(2)
+            assertThat(vm.start(activity, start.request)).isNull()
+            val staged = awaitItem() as EntryEvent.Staged
+            val pages = sessions.sessions.getValue(staged.sessionId).pages
+            assertThat(pages).hasSize(1)
+            assertThat(pages.single().image.widthPx).isEqualTo(1654)
+            assertThat(pages.single().image.heightPx).isEqualTo(2339)
+        }
+        assertThat(idCardComposer.calls).hasSize(1)
+    }
+
+    @Test
+    fun idCardScanWithSingleSideKeepsThatPage() = runTest {
+        launcher.start = ScanStart.Immediate(ScanResult.Pages(listOf(stagedImage("only_front"))))
+        val vm = viewModel()
+        vm.events.test {
+            vm.scanIdCard(ImportTarget.NewDocument())
+            vm.start(activity, (awaitItem() as EntryEvent.StartScanner).request)
+            val staged = awaitItem() as EntryEvent.Staged
+            val pages = sessions.sessions.getValue(staged.sessionId).pages
+            assertThat(pages.map { it.image.file.name }).containsExactly("only_front.jpg")
+        }
+        assertThat(idCardComposer.calls).isEmpty()
     }
 
     @Test
