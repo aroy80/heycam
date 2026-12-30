@@ -35,12 +35,12 @@ class BitmapIdCardComposerTest {
     }
 
     @Test
-    fun stackedLayoutPlacesFrontAboveBackOnWhiteA4Sheet() = runTest {
+    fun composesFrontAboveBackOnWhiteA4Sheet() = runTest {
         val front = solidCard("front.jpg", Color.rgb(210, 40, 40))
         val back = solidCard("back.jpg", Color.rgb(30, 80, 210))
         val out = File(temp.root, "stacked.jpg")
 
-        val info = composer.compose(front, back, out, IdCardLayout.STACKED, drawBorder = true)
+        val info = composer.compose(front, back, out, drawBorder = true)
 
         assertThat(info.widthPx).isEqualTo(BitmapIdCardComposer.A4_WIDTH_PX)
         assertThat(info.heightPx).isEqualTo(BitmapIdCardComposer.A4_HEIGHT_PX)
@@ -48,13 +48,11 @@ class BitmapIdCardComposerTest {
         assertThat(out.length()).isGreaterThan(0L)
 
         val sheet = BitmapFactory.decodeFile(info.path)
-        // Outer corner is white A4 paper.
         val corner = sheet.getPixel(20, 20)
         assertThat(Color.red(corner)).isGreaterThan(240)
         assertThat(Color.green(corner)).isGreaterThan(240)
         assertThat(Color.blue(corner)).isGreaterThan(240)
 
-        // Upper-middle holds the red front card; lower-middle holds the blue back card.
         val topCenter = sheet.getPixel(sheet.width / 2, sheet.height / 3)
         assertThat(Color.red(topCenter)).isGreaterThan(170)
         assertThat(Color.blue(topCenter)).isLessThan(90)
@@ -63,28 +61,8 @@ class BitmapIdCardComposerTest {
         assertThat(Color.blue(bottomCenter)).isGreaterThan(170)
         assertThat(Color.red(bottomCenter)).isLessThan(90)
 
-        // No EXIF orientation or GPS metadata leaks into the composed sheet.
         val exif = ExifInterface(out.absolutePath)
         assertThat(exif.getAttribute(ExifInterface.TAG_GPS_LATITUDE)).isNull()
-        sheet.recycle()
-    }
-
-    @Test
-    fun sideBySideLayoutPlacesFrontLeftOfBack() = runTest {
-        val front = solidCard("front.jpg", Color.rgb(210, 40, 40))
-        val back = solidCard("back.jpg", Color.rgb(30, 80, 210))
-        val out = File(temp.root, "side.jpg")
-
-        val info = composer.compose(front, back, out, IdCardLayout.SIDE_BY_SIDE, drawBorder = false)
-        val sheet = BitmapFactory.decodeFile(info.path)
-
-        val leftCenter = sheet.getPixel(sheet.width / 4, sheet.height / 2)
-        assertThat(Color.red(leftCenter)).isGreaterThan(170)
-        assertThat(Color.blue(leftCenter)).isLessThan(90)
-
-        val rightCenter = sheet.getPixel((sheet.width * 3) / 4, sheet.height / 2)
-        assertThat(Color.blue(rightCenter)).isGreaterThan(170)
-        assertThat(Color.red(rightCenter)).isLessThan(90)
         sheet.recycle()
     }
 

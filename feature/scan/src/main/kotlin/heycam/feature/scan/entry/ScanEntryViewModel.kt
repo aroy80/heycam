@@ -13,7 +13,6 @@ import heycam.core.data.ScanSessionStore
 import heycam.core.data.SettingsRepository
 import heycam.core.domain.ScanImporter
 import heycam.core.imaging.IdCardComposer
-import heycam.core.imaging.IdCardLayout
 import heycam.core.model.ImageInfo
 import heycam.core.model.ImportTarget
 import heycam.core.model.ModuleFailure
@@ -251,12 +250,17 @@ internal class ScanEntryViewModel @Inject constructor(
         val target = pendingTarget ?: ImportTarget.NewDocument()
         val idCard = pendingIdCard
         try {
+            var composedFrom: List<StagedImage> = emptyList()
             val pages = when {
+                idCard && images.size >= 2 -> composeIdCardOrFallback(images[0], images[1])
+                    ?.also { composedFrom = images.take(2) }
+                    ?.let(::listOf)
+                    ?: images
                 target is ImportTarget.Replace -> images.take(1)
-                idCard && images.size >= 2 -> listOf(composeIdCard(images[0], images[1]))
                 else -> images
             }
             val created = sessions.create(target, pages)
+            composedFrom.forEach { it.file.delete() }
             val session = created.withDefaultFilter(settings.settings.first().defaultFilter)
             if (session != created) sessions.update(session)
             clearPending()
@@ -269,16 +273,24 @@ internal class ScanEntryViewModel @Inject constructor(
         }
     }
 
-    private suspend fun composeIdCard(front: StagedImage, back: StagedImage): StagedImage {
+    /** Composes front + back onto one A4 sheet; returns null on failure so the caller keeps both scans. */
+    private suspend fun composeIdCardOrFallback(front: StagedImage, back: StagedImage): StagedImage? {
         val out = File(front.file.parentFile, "idcard_${UUID.randomUUID()}.jpg")
-        val composed = idCardComposer.compose(
-            front = front.toImageInfo(),
-            back = back.toImageInfo(),
-            out = out,
-            layout = IdCardLayout.STACKED,
-            drawBorder = true,
-        )
-        return StagedImage(out, composed.widthPx, composed.heightPx, composed.mime, front.origin)
+        return try {
+            val composed = idCardComposer.compose(
+                front = front.toImageInfo(),
+                back = back.toImageInfo(),
+                out = out,
+                drawBorder = true,
+            )
+            StagedImage(out, composed.widthPx, composed.heightPx, composed.mime, PageOrigin.ID_CARD)
+        } catch (e: CancellationException) {
+            out.delete()
+            throw e
+        } catch (e: Exception) {
+            out.delete()
+            null
+        }
     }
 
     private fun StagedImage.toImageInfo(): ImageInfo =

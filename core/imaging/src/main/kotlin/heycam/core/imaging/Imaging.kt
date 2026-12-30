@@ -34,16 +34,12 @@ data class RenderSpec(val maxLongEdgePx: Int?, val format: ImageFormat = ImageFo
 
 enum class ImageFormat(val mime: String, val extension: String) { JPEG("image/jpeg", "jpg"), PNG("image/png", "png") }
 
-/** Arrangement of a two-sided ID card (front + back) on a single printable A4 page. */
-enum class IdCardLayout { STACKED, SIDE_BY_SIDE }
-
-/** Composes front and back ID card scans onto a single white A4 sheet (ISO/IEC 7810 ID-1 card proportions). */
+/** Composes front and back ID card scans stacked onto a single white A4 sheet (ISO/IEC 7810 ID-1 card proportions). */
 interface IdCardComposer {
     suspend fun compose(
         front: ImageInfo,
         back: ImageInfo,
         out: File,
-        layout: IdCardLayout = IdCardLayout.STACKED,
         drawBorder: Boolean = true,
     ): ImageInfo
 }

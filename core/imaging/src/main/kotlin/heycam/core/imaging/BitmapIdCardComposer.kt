@@ -17,7 +17,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.withContext
 
 /**
- * Composes front and back ID card scans onto one white A4 portrait sheet (200 DPI: 1654 × 2339 px)
+ * Composes front and back ID card scans stacked onto one white A4 portrait sheet (200 DPI: 1654 × 2339 px)
  * using ISO/IEC 7810 ID-1 card proportions (85.6 × 53.98 mm). Never writes EXIF/GPS metadata.
  */
 @Singleton
@@ -29,7 +29,6 @@ internal class BitmapIdCardComposer @Inject constructor(
         front: ImageInfo,
         back: ImageInfo,
         out: File,
-        layout: IdCardLayout,
         drawBorder: Boolean,
     ): ImageInfo = withContext(dispatchers.default) {
         val frontFile = File(front.path)
@@ -42,7 +41,7 @@ internal class BitmapIdCardComposer @Inject constructor(
             val canvas = Canvas(sheet)
             canvas.drawColor(Color.WHITE)
 
-            val (frontSlot, backSlot) = slotsFor(layout)
+            val (frontSlot, backSlot) = stackedSlots()
             val maxSlotEdge = maxOf(frontSlot.width(), frontSlot.height()).roundToInt()
 
             drawCardInto(canvas, frontFile, frontSlot, maxSlotEdge, drawBorder)
@@ -85,25 +84,14 @@ internal class BitmapIdCardComposer @Inject constructor(
         }
     }
 
-    private fun slotsFor(layout: IdCardLayout): Pair<RectF, RectF> = when (layout) {
-        IdCardLayout.STACKED -> {
-            val cardW = A4_WIDTH_PX * 0.72f
-            val cardH = cardW * ID1_ASPECT_H_OVER_W
-            val left = (A4_WIDTH_PX - cardW) / 2f
-            val gap = A4_HEIGHT_PX * 0.06f
-            val top = (A4_HEIGHT_PX - (cardH * 2f + gap)) / 2f
-            RectF(left, top, left + cardW, top + cardH) to
-                RectF(left, top + cardH + gap, left + cardW, top + cardH * 2f + gap)
-        }
-        IdCardLayout.SIDE_BY_SIDE -> {
-            val gap = A4_WIDTH_PX * 0.04f
-            val margin = A4_WIDTH_PX * 0.06f
-            val cardW = (A4_WIDTH_PX - margin * 2f - gap) / 2f
-            val cardH = cardW * ID1_ASPECT_H_OVER_W
-            val top = (A4_HEIGHT_PX - cardH) / 2f
-            RectF(margin, top, margin + cardW, top + cardH) to
-                RectF(margin + cardW + gap, top, margin + cardW * 2f + gap, top + cardH)
-        }
+    private fun stackedSlots(): Pair<RectF, RectF> {
+        val cardW = A4_WIDTH_PX * 0.72f
+        val cardH = cardW * ID1_ASPECT_H_OVER_W
+        val left = (A4_WIDTH_PX - cardW) / 2f
+        val gap = A4_HEIGHT_PX * 0.06f
+        val top = (A4_HEIGHT_PX - (cardH * 2f + gap)) / 2f
+        return RectF(left, top, left + cardW, top + cardH) to
+            RectF(left, top + cardH + gap, left + cardW, top + cardH * 2f + gap)
     }
 
     companion object {

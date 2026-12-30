@@ -28,9 +28,11 @@ import heycam.feature.scan.FakeScannerLauncher
 import heycam.feature.scan.FakeSettingsRepository
 import heycam.feature.scan.MainDispatcherRule
 import heycam.feature.scan.stagedImage
+import java.io.File
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.annotation.Config
@@ -39,6 +41,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [36])
 class ScanEntryViewModelTest {
     @get:Rule val main = MainDispatcherRule()
+    @get:Rule val temp = TemporaryFolder()
 
     private val launcher = FakeScannerLauncher()
     private val importer = FakeScanImporter()
@@ -233,9 +236,16 @@ class ScanEntryViewModelTest {
         assertThat(importer.staged.single().second).isEqualTo(PageOrigin.SHARE)
     }
 
+    private fun realStaged(name: String): heycam.core.model.StagedImage {
+        val file = File(temp.root, "$name.jpg").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        return heycam.core.model.StagedImage(file, 856, 540, "image/jpeg", PageOrigin.SCANNER)
+    }
+
     @Test
-    fun idCardScanComposesTwoSidesOntoOneA4Sheet() = runTest {
-        launcher.start = ScanStart.Immediate(ScanResult.Pages(listOf(stagedImage("front"), stagedImage("back"))))
+    fun idCardScanComposesTwoSidesOntoOneA4SheetAndDeletesOriginals() = runTest {
+        val front = realStaged("front")
+        val back = realStaged("back")
+        launcher.start = ScanStart.Immediate(ScanResult.Pages(listOf(front, back)))
         val vm = viewModel()
         vm.events.test {
             vm.scanIdCard(ImportTarget.NewDocument())
@@ -245,10 +255,52 @@ class ScanEntryViewModelTest {
             val staged = awaitItem() as EntryEvent.Staged
             val pages = sessions.sessions.getValue(staged.sessionId).pages
             assertThat(pages).hasSize(1)
+            assertThat(pages.single().image.origin).isEqualTo(PageOrigin.ID_CARD)
             assertThat(pages.single().image.widthPx).isEqualTo(1654)
             assertThat(pages.single().image.heightPx).isEqualTo(2339)
         }
         assertThat(idCardComposer.calls).hasSize(1)
+        assertThat(front.file.exists()).isFalse()
+        assertThat(back.file.exists()).isFalse()
+    }
+
+    @Test
+    fun idCardComposeFailureFallsBackToBothScannedPagesWithoutDeletingThem() = runTest {
+        val front = realStaged("front_err")
+        val back = realStaged("back_err")
+        idCardComposer.failCompose = true
+        launcher.start = ScanStart.Immediate(ScanResult.Pages(listOf(front, back)))
+        val vm = viewModel()
+        vm.events.test {
+            vm.scanIdCard(ImportTarget.NewDocument())
+            vm.start(activity, (awaitItem() as EntryEvent.StartScanner).request)
+            val staged = awaitItem() as EntryEvent.Staged
+            val pages = sessions.sessions.getValue(staged.sessionId).pages
+            assertThat(pages.map { it.image.file.name }).containsExactly("front_err.jpg", "back_err.jpg").inOrder()
+        }
+        assertThat(front.file.exists()).isTrue()
+        assertThat(back.file.exists()).isTrue()
+    }
+
+    @Test
+    fun retakeIdCardReplacesPageWithComposedTwoSides() = runTest {
+        val front = realStaged("retake_front")
+        val back = realStaged("retake_back")
+        launcher.start = ScanStart.Immediate(ScanResult.Pages(listOf(front, back)))
+        val vm = viewModel()
+        vm.events.test {
+            vm.scanIdCard(ImportTarget.Replace(PageId(9)))
+            val start = awaitItem() as EntryEvent.StartScanner
+            assertThat(start.request.pageLimit).isEqualTo(2)
+            vm.start(activity, start.request)
+            val staged = awaitItem() as EntryEvent.Staged
+            val session = sessions.sessions.getValue(staged.sessionId)
+            assertThat(session.target).isEqualTo(ImportTarget.Replace(PageId(9)))
+            assertThat(session.pages).hasSize(1)
+            assertThat(session.pages.single().image.origin).isEqualTo(PageOrigin.ID_CARD)
+        }
+        assertThat(front.file.exists()).isFalse()
+        assertThat(back.file.exists()).isFalse()
     }
 
     @Test

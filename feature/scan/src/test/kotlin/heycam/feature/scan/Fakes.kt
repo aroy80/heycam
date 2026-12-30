@@ -12,7 +12,6 @@ import heycam.core.domain.CommitResult
 import heycam.core.domain.ScanImporter
 import heycam.core.domain.StageResult
 import heycam.core.imaging.IdCardComposer
-import heycam.core.imaging.IdCardLayout
 import heycam.core.imaging.PageRenderer
 import heycam.core.imaging.RenderSpec
 import heycam.core.model.DocumentId
@@ -143,16 +142,17 @@ class FakePageRenderer : PageRenderer {
 }
 
 class FakeIdCardComposer : IdCardComposer {
-    val calls = mutableListOf<Triple<ImageInfo, ImageInfo, IdCardLayout>>()
+    val calls = mutableListOf<Pair<ImageInfo, ImageInfo>>()
+    var failCompose = false
 
     override suspend fun compose(
         front: ImageInfo,
         back: ImageInfo,
         out: File,
-        layout: IdCardLayout,
         drawBorder: Boolean,
     ): ImageInfo {
-        calls += Triple(front, back, layout)
+        if (failCompose) throw java.io.IOException("compose failed")
+        calls += front to back
         return ImageInfo(out.absolutePath, 1654, 2339, 1024L, "image/jpeg")
     }
 }
